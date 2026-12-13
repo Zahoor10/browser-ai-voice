@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#0b1020" />
+<title>Nova - Voice Agent Chat Box</title>
+<link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div class="brand-text">
+          <h1>Nova</h1>
+          <p>voice agent chat box</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="providerBadge" class="badge" title="Which reply engine is running">checking brain...</span>
+        <button id="muteBtn" class="icon-btn" type="button" aria-pressed="false" title="Mute spoken replies">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7"/><path class="wave" d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="chat" class="chat" aria-live="polite">
+      <div id="emptyState" class="empty">
+        <div class="orb" aria-hidden="true"><i></i><i></i><i></i></div>
+        <h2>Talk or type</h2>
+        <p>Tap the mic and speak. Nova replies out loud and on screen.</p>
+        <div class="chips">
+          <button class="chip" data-prompt="What can you do?">What can you do?</button>
+          <button class="chip" data-prompt="What is a vector database?">What is a vector database?</button>
+          <button class="chip" data-prompt="Tell me a joke">Tell me a joke</button>
+        </div>
+      </div>
+    </main>
+
+    <div id="banner" class="banner hidden" role="status"></div>
+
+    <footer class="composer">
+      <button id="micBtn" class="mic-btn" type="button" aria-pressed="false" title="Speak (Chrome or Edge)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+        <span class="ring" aria-hidden="true"></span>
+      </button>
+      <form id="form" class="input-row" autocomplete="off">
+        <input id="textInput" type="text" placeholder="Type a message, or tap the mic" aria-label="Message" />
+        <button id="sendBtn" class="send-btn" type="submit" aria-label="Send">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12 3 4.2l4.3 7.8L3 19.8 21 12z"/></svg>
+        </button>
+      </form>
+    </footer>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
