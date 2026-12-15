@@ -1,8 +1,8 @@
-# Nova - Voice Agent Chat Box
+# Browser AI Voice
 
 A small voice assistant you can talk to in the browser. You speak, it understands, it answers out loud.
 
-![Nova voice agent chat box](docs/screenshot.png)
+![Browser AI Voice](docs/screenshot.png)
 
 Built as a portfolio project: **speech in -> Python API -> language model -> speech out**, with a chat UI that looks and behaves like a real product.
 
@@ -160,7 +160,7 @@ python -m unittest discover -s tests -v
 ### Things to try next
 
 - Stream the reply token by token instead of waiting for the full answer.
-- Add a wake word ("Hey Nova") with continuous recognition.
+- Add a wake word with continuous recognition.
 - Swap browser speech-to-text for Whisper and text-to-speech for Piper to work in any browser.
 - Store conversations in SQLite and add a sidebar of past chats.
 
