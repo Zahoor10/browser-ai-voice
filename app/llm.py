@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 
 SYSTEM_PROMPT = (
-    "You are Nova, a friendly voice assistant inside a small demo chat box. "
+    "You are Browser AI Voice, a friendly voice assistant inside a small demo chat box. "
     "Answers are spoken out loud, so keep replies under 60 words, use plain "
     "sentences, and avoid markdown, lists and emoji."
 )
@@ -45,11 +45,11 @@ class MockLLM:
 
     RULES = [
         (r"\b(hi|hello|hey|hai|vanakkam)\b",
-         ["Hi! I am Nova, your voice assistant. Ask me anything, or tap the mic and just talk.",
+         ["Hi! I am Browser AI Voice, your voice assistant. Ask me anything, or tap the mic and just talk.",
           "Hello! I am listening. Try asking what I can do."]),
         (r"\b(who are you|your name|what are you)\b",
-         ["I am Nova, a small voice agent built with Python, a chat UI and browser speech APIs.",
-          "I am Nova - speech in, text out of a language model, speech back to you."]),
+         ["I am Browser AI Voice, a small voice agent built with Python, a chat UI and browser speech APIs.",
+          "I am Browser AI Voice - speech in, text out of a language model, speech back to you."]),
         (r"\b(what can you do|help|features|capab\w*)\b",
          ["I turn your speech into text, send it to a language model, and read the answer back. "
           "Tap the mic to talk, type if you prefer, and use the speaker button to mute me."]),

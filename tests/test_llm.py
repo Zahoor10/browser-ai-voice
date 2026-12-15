@@ -19,8 +19,12 @@ class MockLLMTests(unittest.TestCase):
             self.assertIsInstance(reply, str)
             self.assertTrue(reply.strip())
 
+    def test_identity(self):
+        self.assertIn("browser ai voice", self.llm.reply("who are you").lower())
+
     def test_greeting(self):
-        self.assertIn("nova", self.llm.reply("Hi there").lower())
+        reply = self.llm.reply("Hi there").lower()
+        self.assertTrue("browser ai voice" in reply or "listening" in reply, reply)
 
     def test_capabilities(self):
         self.assertIn("speech", self.llm.reply("what can you do").lower())

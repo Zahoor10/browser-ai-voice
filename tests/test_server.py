@@ -46,7 +46,7 @@ class ServerTests(unittest.TestCase):
     def test_index_page_served(self):
         status, body = self._get("/")
         self.assertEqual(status, 200)
-        self.assertIn("Voice Agent Chat Box", body)
+        self.assertIn("Browser AI Voice", body)
         self.assertIn("/static/app.js", body)
 
     def test_static_assets(self):

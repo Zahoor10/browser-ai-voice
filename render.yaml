@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: nova-voice-agent
+    name: browser-ai-voice
     runtime: python
     plan: free
     region: singapore

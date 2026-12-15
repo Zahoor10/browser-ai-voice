@@ -1,4 +1,4 @@
-/* Nova - voice agent chat box (front end)
+/* Browser AI Voice (front end)
  * Speech in  : Web Speech API (SpeechRecognition)
  * Brain      : POST /api/chat  -> Python backend
  * Speech out : Web Speech API (speechSynthesis)
@@ -50,7 +50,7 @@
     var wrap = document.createElement("div");
     var who = document.createElement("div");
     who.className = "who";
-    who.textContent = role === "user" ? "You" : "Nova";
+    who.textContent = role === "user" ? "You" : "Browser AI Voice";
     var bubble = document.createElement("div");
     bubble.className = "bubble";
     bubble.textContent = text;
@@ -77,7 +77,7 @@
     var wrap = document.createElement("div");
     var who = document.createElement("div");
     who.className = "who";
-    who.textContent = "Nova";
+    who.textContent = "Browser AI Voice";
     var bubble = document.createElement("div");
     bubble.className = "bubble";
     bubble.innerHTML = '<span class="typing"><span></span><span></span><span></span></span>';
