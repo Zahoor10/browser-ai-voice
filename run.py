@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start the voice agent chat box.
+"""Start Browser AI Voice.
 
     python run.py                # http://127.0.0.1:8000
     python run.py --port 5000    # another port
@@ -18,7 +18,7 @@ from app.server import create_server
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Voice agent chat box")
+    parser = argparse.ArgumentParser(description="Browser AI Voice")
     parser.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="port (default 8000)")
     parser.add_argument("--open", action="store_true", help="open the browser after starting")
@@ -34,7 +34,7 @@ def main(argv=None) -> int:
         return 1
 
     url = "http://%s:%s" % (args.host if args.host != "0.0.0.0" else "127.0.0.1", args.port)
-    print("Voice agent chat box")
+    print("Browser AI Voice")
     print("  brain   : %s" % llm.name)
     print("  address : %s" % url)
     print("  stop    : Ctrl+C", flush=True)
