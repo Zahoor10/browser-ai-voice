@@ -8,8 +8,10 @@ services:
     startCommand: python run.py --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:
-      # mock = built-in rule-based brain, no key needed. Set to openai_compat
-      # and fill LLM_BASE_URL / LLM_MODEL / LLM_API_KEY for a real LLM.
+      # mock is the fallback brain: it needs no key, but it cannot answer real
+      # questions. For a working assistant set VOICE_LLM_PROVIDER=openai_compat
+      # and fill LLM_BASE_URL / LLM_MODEL / LLM_API_KEY (Groq:
+      # https://api.groq.com/openai/v1 + openai/gpt-oss-120b).
       - key: VOICE_LLM_PROVIDER
         value: mock
       - key: LLM_BASE_URL
