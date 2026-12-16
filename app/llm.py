@@ -26,6 +26,8 @@ import re
 import urllib.error
 import urllib.request
 
+USER_AGENT = "BrowserAIVoice/1.1 (+https://github.com/Zahoor10/browser-ai-voice)"
+
 SYSTEM_PROMPT = (
     "You are Browser AI Voice, a friendly voice assistant inside a small demo chat box. "
     "Answers are spoken out loud, so keep replies under 60 words, use plain "
@@ -169,7 +171,14 @@ class OpenAICompatLLM:
 
     def reply(self, message: str, history=None) -> str:
         payload = json.dumps(self.build_payload(message, history)).encode("utf-8")
-        headers = {"Content-Type": "application/json"}
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            # Some providers sit behind a bot filter that rejects the default
+            # "Python-urllib/3.x" signature with HTTP 403 / error 1010, so the
+            # request identifies itself like any other API client.
+            "User-Agent": USER_AGENT,
+        }
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
 
