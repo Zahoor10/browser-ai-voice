@@ -6,6 +6,8 @@ A small voice assistant you can talk to in the browser. You speak, it understand
 
 Built as a portfolio project: **speech in -> Python API -> language model -> speech out**, with a chat UI that looks and behaves like a real product.
 
+**Live demo: https://browser-ai-voice.vercel.app/** - type a question, or tap the mic in Chrome or Edge.
+
 The backend is Python's standard library only: no framework, no third-party package, nothing to install. Point it at a model (Gemini, Groq or a local Ollama) and it answers real questions. With no key at all it still starts and replies from a small built-in rule-based brain, so the demo never crashes.
 
 ---
