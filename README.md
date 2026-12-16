@@ -6,7 +6,7 @@ A small voice assistant you can talk to in the browser. You speak, it understand
 
 Built as a portfolio project: **speech in -> Python API -> language model -> speech out**, with a chat UI that looks and behaves like a real product.
 
-**Live demo: https://browser-ai-voice.vercel.app/** - type a question, or tap the mic in Chrome or Edge.
+**Live demo: https://browser-ai-voice.vercel.app/** - type a question, or tap the mic and speak (any browser with a microphone; Chrome, Edge, Firefox and Safari all work).
 
 It runs on a Groq API key: the microphone is transcribed by Groq Whisper (`whisper-large-v3-turbo`), the answer comes from `openai/gpt-oss-120b` through one OpenAI-compatible client, and the browser speaks the reply. Set the key and it answers real questions.
 
