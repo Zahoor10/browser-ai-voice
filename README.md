@@ -121,14 +121,16 @@ LLM_API_KEY=ollama
 
 Restart `python run.py`. The badge in the header shows which brain is active (`offline brain` or the model name). If the provider is unreachable the server falls back to the offline brain instead of crashing, and the reply still comes back.
 
+**Speech to text (the mic).** The recording goes to Groq Whisper, so the mic path needs a Groq key: `LLM_API_KEY` is reused, or set `STT_API_KEY` if the transcription key is different. `STT_MODEL` picks the Whisper size (default `whisper-large-v3-turbo`) and `STT_MAX_BYTES` caps the upload (default 8 MB). With no key the mic reports that transcription is not configured, and typing still works.
+
 ---
 
 ## Deploy it
 
-The repo deploys to Vercel as-is: the static UI is served from `static/`, and `api/chat.py` and `api/health.py` become serverless functions. `app/vercel.py` holds the two handler classes, and they call the same validation and reply helpers as the local server in `app/server.py`, so local and deployed behave the same.
+The repo deploys to Vercel as-is: the static UI is served from `static/`, and `api/chat.py`, `api/transcribe.py` and `api/health.py` become serverless functions. `app/vercel.py` holds the three handler classes, and they call the same validation and reply helpers as the local server in `app/server.py`, so local and deployed behave the same.
 
 1. Import the repository on Vercel (framework preset: **Other**, no build command).
-2. Add environment variables: `VOICE_LLM_PROVIDER=openai_compat`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, and optionally `LLM_MAX_TOKENS` and `LLM_REASONING_EFFORT`.
+2. Add environment variables: `VOICE_LLM_PROVIDER=openai_compat`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, and optionally `LLM_MAX_TOKENS` and `LLM_REASONING_EFFORT`. Speech to text reuses `LLM_API_KEY` unless you set `STT_API_KEY`, and `STT_MODEL` picks the Whisper size.
 3. Deploy. The app is live at `https://<project>.vercel.app`.
 
 `render.yaml` is also included for Render: a free Python web service that starts `python run.py --host 0.0.0.0 --port $PORT` with a health check on `/api/health`. A Render free instance sleeps after 15 minutes without traffic and takes about a minute to wake.
@@ -137,7 +139,7 @@ Never commit `.env` or an API key; both hosts read the key from their own enviro
 
 ---
 
-## Project structure
+## Layout
 
 ```
 browser-ai-voice/
@@ -161,7 +163,9 @@ browser-ai-voice/
 │   ├── test_stt.py        # transcription client, endpoint and caps
 │   └── test_vercel.py     # the serverless handlers, over real HTTP
 ├── docs/
-│   └── screenshot.png
+│   ├── screenshot.png     # the conversation shown above
+│   └── screenshot-empty.png  # the empty state and the suggestion chips
+├── og-image.jpg           # social preview, 1200x630
 ├── vercel.json
 ├── render.yaml
 ├── .env.example
@@ -202,7 +206,7 @@ python -m unittest discover -s tests -v
 
 - Stream the reply token by token instead of waiting for the full answer.
 - Add a wake word with continuous recognition.
-- Swap browser speech-to-text for Whisper and text-to-speech for Piper to work in any browser.
+- Swap the browser's speech synthesis for a server-side voice (Piper), so the reply sounds the same in every browser.
 - Store conversations in SQLite and add a sidebar of past chats.
 
 ---
