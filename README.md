@@ -15,13 +15,13 @@ The backend is Python's standard library only: no framework, no third-party pack
 ## What it does
 
 1. **Speak** (or type) into the chat box.
-2. The browser turns your speech into text with the Web Speech API.
+2. The browser records a short clip with `MediaRecorder` and posts it to `POST /api/transcribe`, which transcribes it with Groq Whisper (`whisper-large-v3-turbo`). Typing skips this step and goes straight to the same endpoint as before.
 3. The text goes to a Python HTTP API (`POST /api/chat`) with the last few turns of the conversation for context.
 4. The backend gets a reply from a language model. Without a key that is a built-in rule-based "offline brain"; point it at Gemini, Groq or Ollama and the same code answers with a real LLM.
 5. The reply appears in the chat and is read out loud by the browser's speech synthesis.
 
 ```
-   mic ──► SpeechRecognition (browser) ──► text
+   mic ──► MediaRecorder (browser) ──► POST /api/transcribe ──► text
                                             │
                                             ▼
                               POST /api/chat  {message, history}
@@ -38,7 +38,7 @@ The backend is Python's standard library only: no framework, no third-party pack
 ## Requirements
 
 - **Python 3.9 or newer** (that is all the backend needs - standard library only)
-- **Google Chrome or Microsoft Edge** for the microphone. Firefox and Safari do not support the speech recognition API; the app still works there if you type.
+- **A browser with `MediaRecorder`** for the microphone (Chrome, Edge, Firefox and Safari all have it). Typing works everywhere, and speech to text needs a Groq key configured - see below.
 
 ---
 
@@ -68,7 +68,7 @@ On Windows use `python run.py` (or `py run.py`) from the project folder. To stop
 
 | Control | What it does |
 | --- | --- |
-| Mic button (left) | Start / stop listening. Speak, pause, and the transcript is sent automatically. |
+| Mic button (left) | Start / stop recording. Speak, tap again, and the transcript is sent. Recordings stop on their own at 60 seconds. |
 | Text box | Type instead of talking. `Enter` sends. |
 | Speaker button (top right) | Mute or unmute the spoken replies. |
 | Suggestion chips | Quick prompts to try on first load. |
@@ -145,10 +145,12 @@ browser-ai-voice/
 ├── app/
 │   ├── llm.py             # MockLLM + OpenAI-compatible provider + factory
 │   ├── server.py          # stdlib HTTP server, routes, shared request helpers
+│   ├── stt.py             # Groq Whisper transcription, stdlib multipart
 │   └── vercel.py          # serverless handler classes for Vercel
 ├── api/
-│   ├── chat.py            # POST /api/chat   (Vercel function)
-│   └── health.py          # GET  /api/health (Vercel function)
+│   ├── chat.py            # POST /api/chat       (Vercel function)
+│   ├── health.py          # GET  /api/health     (Vercel function)
+│   └── transcribe.py      # POST /api/transcribe (Vercel function)
 ├── static/
 │   ├── index.html         # chat UI
 │   ├── styles.css         # dark theme, mic states, responsive
@@ -156,6 +158,7 @@ browser-ai-voice/
 ├── tests/
 │   ├── test_llm.py        # provider and factory tests
 │   ├── test_server.py     # end-to-end tests against a live server
+│   ├── test_stt.py        # transcription client, endpoint and caps
 │   └── test_vercel.py     # the serverless handlers, over real HTTP
 ├── docs/
 │   └── screenshot.png
@@ -170,7 +173,8 @@ browser-ai-voice/
 
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
-| GET | `/api/health` | - | `{"status":"ok","provider":"mock","model":"rule-based"}` |
+| GET | `/api/health` | - | `{"status":"ok","provider":"mock","model":"rule-based","stt":{...}}` |
+| POST | `/api/transcribe` | raw audio body (`audio/webm`) | `{"text":"...","duration":2.4,"latency_ms":380}` |
 | POST | `/api/chat` | `{"message":"hi","history":[{"role":"user","content":"..."}]}` | `{"reply":"...","provider":"mock","latency_ms":1}` |
 
 ---
@@ -181,13 +185,13 @@ browser-ai-voice/
 python -m unittest discover -s tests -v
 ```
 
-27 tests: reply generation, provider selection, the HTTP routes, the Vercel handlers, input validation (empty message, bad JSON, oversized body), path-traversal protection and the 404 path. They run against real servers on random ports, so no mocking of the HTTP layer.
+45 tests: reply generation, provider selection, the HTTP routes, the Vercel handlers, input validation (empty message, bad JSON, oversized body), path-traversal protection and the 404 path. They run against real servers on random ports, so no mocking of the HTTP layer.
 
 ---
 
 ## How it is built
 
-- **Two speech APIs, one pipeline.** `SpeechRecognition` for speech-to-text and `speechSynthesis` for text-to-speech, both built into the browser. Interim transcripts are shown live while you talk; only the final transcript is sent.
+- **Recorded audio, transcribed server side.** The mic records with `MediaRecorder` and posts the clip to the API, which forwards it to Groq Whisper as a hand-built multipart request. `speechSynthesis` still speaks the answer back in the browser. The typed path stays first-class, because it always works.
 - **Provider abstraction.** `app/llm.py` defines one interface with two implementations: a deterministic rule-based fallback and an OpenAI-compatible client. `build_llm()` chooses from environment variables, so the app never depends on a paid key to demo. The output cap, timeout and optional `reasoning_effort` are per-provider settings (`LLM_MAX_TOKENS`, `LLM_TIMEOUT`, `LLM_REASONING_EFFORT`) because reasoning models spend part of the cap before they answer.
 - **One request path, two hosts.** The validation, history trimming and fallback logic live in `app/server.py` and are called by both the local server and the Vercel functions, so the deployed app cannot drift from the tested one.
 - **Graceful degradation.** No mic support, blocked permission, no network, provider down, empty model reply - each case has a specific message in the UI and the conversation keeps working by typing.
@@ -207,9 +211,9 @@ python -m unittest discover -s tests -v
 
 | Problem | Fix |
 | --- | --- |
-| "Microphone is blocked" | Allow the microphone for the site in Chrome's address-bar permissions, then tap the mic again. |
-| Mic button greyed out | You are in Firefox/Safari or on a plain `http://` address that is not localhost. Use Chrome/Edge at `127.0.0.1` or the deployed `https://` URL, or type instead. |
-| "Chrome's speech recognition needs an internet connection" | Speech recognition is a cloud service in Chrome. Connect, or type instead. |
+| "Microphone is blocked or unavailable" | Allow the microphone for the site in the browser's address-bar permissions, then tap the mic again. Typing always works. |
+| Mic button greyed out | The page is on a plain `http://` address that is not localhost, or the browser has no `MediaRecorder`. Use `127.0.0.1` or the deployed `https://` URL, or type instead. |
+| "Transcription failed" or "Speech to text is not configured" | No Groq key is set for the transcription endpoint, or the provider refused the call. Type the question instead; the answer path is the same. |
 | `Address already in use` | Another process holds port 8000: `python run.py --port 8001`. |
 | Header says "offline brain" but I set a key | `.env` is not being read: check the file is next to `run.py`, that `LLM_BASE_URL` is filled in, and that the model name exists for that provider. On Vercel, check the environment variables are set for the deployment. |
 | No sound | Unmute the speaker button in the header, and check the system volume. Chrome also needs a user click before it will speak - the first reply comes after your click, so it works. |
