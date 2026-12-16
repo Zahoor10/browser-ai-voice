@@ -10,7 +10,7 @@ Pick one with environment variables (see README):
 
     VOICE_LLM_PROVIDER = mock | openai_compat
     LLM_BASE_URL       = https://api.groq.com/openai/v1
-    LLM_MODEL          = llama-3.1-8b-instant
+    LLM_MODEL          = openai/gpt-oss-20b
     LLM_API_KEY        = <your key>          # not needed for Ollama
 """
 
@@ -125,7 +125,7 @@ class OpenAICompatLLM:
         if not base_url:
             raise LLMError("LLM_BASE_URL is not set")
         self.base_url = base_url.rstrip("/")
-        self.model = model or "llama-3.1-8b-instant"
+        self.model = model or "openai/gpt-oss-20b"
         self.api_key = api_key
         self.timeout = timeout
 
