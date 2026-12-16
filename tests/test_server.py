@@ -13,7 +13,10 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.llm import MockLLM  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from app.llm import LLMError, LLMRateLimited, MockLLM  # noqa: E402
+from app.server import reply_payload  # noqa: E402
 from app.server import create_server  # noqa: E402
 
 
@@ -95,6 +98,50 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             self._get("/static/../app/server.py")
         self.assertIn(ctx.exception.code, (403, 404))
+
+
+class _BusyLLM:
+    name = "openai_compat"
+
+    def __init__(self, failures):
+        self.failures = failures
+        self.calls = 0
+
+    def reply(self, message, history=None):
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise LLMRateLimited("HTTP 429 from provider: slow down")
+        return "a real answer"
+
+
+class ProviderFailureTests(unittest.TestCase):
+    def test_one_429_is_retried_and_then_answers(self):
+        llm = _BusyLLM(failures=1)
+        with mock.patch("app.server.time.sleep"):
+            payload = reply_payload(llm, "hello")
+        self.assertEqual(payload["provider"], "openai_compat")
+        self.assertEqual(payload["reply"], "a real answer")
+        self.assertEqual(llm.calls, 2)
+
+    def test_persistent_429_is_reported_not_masked_as_offline_brain(self):
+        llm = _BusyLLM(failures=5)
+        with mock.patch("app.server.time.sleep"):
+            payload = reply_payload(llm, "hello")
+        self.assertEqual(payload["provider"], "rate_limited")
+        self.assertEqual(payload["error"], "rate_limited")
+        self.assertIn("rate limited", payload["reply"].lower())
+        self.assertNotIn("placeholder", payload["reply"].lower())
+
+    def test_a_broken_provider_still_falls_back_to_the_offline_brain(self):
+        class Broken:
+            name = "openai_compat"
+
+            def reply(self, message, history=None):
+                raise LLMError("connection refused")
+
+        payload = reply_payload(Broken(), "what can you do")
+        self.assertEqual(payload["provider"], "mock (fallback)")
+        self.assertIn("speech", payload["reply"].lower())
 
 
 if __name__ == "__main__":
