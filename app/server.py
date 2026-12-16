@@ -23,6 +23,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .llm import LLMError, LLMRateLimited, MockLLM, build_llm
+from .stt import MAX_AUDIO_SECONDS, STTError, build_stt
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -37,8 +38,14 @@ mimetypes.add_type("text/css", ".css")
 # --------------------------------------------------------------------------
 # Shared request handling (local server and Vercel functions)
 # --------------------------------------------------------------------------
-def health_payload(llm) -> dict:
-    return {"status": "ok", "provider": llm.name, "model": getattr(llm, "model", "")}
+def health_payload(llm, stt=None) -> dict:
+    payload = {"status": "ok", "provider": llm.name, "model": getattr(llm, "model", "")}
+    payload["stt"] = (
+        {"provider": stt.name, "model": stt.model, "max_seconds": MAX_AUDIO_SECONDS}
+        if stt is not None
+        else {"provider": None, "model": None, "max_seconds": MAX_AUDIO_SECONDS}
+    )
+    return payload
 
 
 def clean_history(history) -> list:
@@ -107,6 +114,50 @@ def chat_response(llm, raw: bytes):
     return HTTPStatus.OK, reply_payload(llm, message, payload.get("history") or [])
 
 
+TRANSCRIBE_TOO_BIG = (
+    "That recording is too long to send. Keep it under about a minute, "
+    "or type your question instead."
+)
+
+
+def transcribe_response(stt, raw: bytes, content_type: str = "audio/webm"):
+    """Validate a recorded clip and transcribe it. Returns (status, payload)."""
+    if stt is None:
+        return HTTPStatus.SERVICE_UNAVAILABLE, {
+            "error": "transcription_unavailable",
+            "message": "Speech to text is not configured here. Type your question instead.",
+        }
+    if not raw:
+        return HTTPStatus.BAD_REQUEST, {
+            "error": "empty_audio",
+            "message": "I did not hear anything. Tap the mic and try again.",
+        }
+    if len(raw) > stt.max_bytes:
+        return HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {
+            "error": "audio_too_large",
+            "message": TRANSCRIBE_TOO_BIG,
+            "max_bytes": stt.max_bytes,
+            "max_seconds": MAX_AUDIO_SECONDS,
+        }
+    try:
+        result = stt.transcribe(raw, content_type=content_type or "audio/webm")
+    except STTError as exc:
+        print("[warn] transcription failed: %s" % exc, flush=True)
+        return HTTPStatus.BAD_GATEWAY, {
+            "error": "transcription_failed",
+            "message": "I could not transcribe that. Try again, or type your question instead.",
+        }
+    if not result.get("text"):
+        return HTTPStatus.OK, {
+            "error": "no_speech",
+            "message": "I could not make out words in that. Try again, or type instead.",
+            "text": "",
+            "duration": result.get("duration"),
+            "latency_ms": result.get("latency_ms"),
+        }
+    return HTTPStatus.OK, result
+
+
 # --------------------------------------------------------------------------
 # Local server
 # --------------------------------------------------------------------------
@@ -152,7 +203,7 @@ class ChatHandler(BaseHTTPRequestHandler):
             self._send_file(os.path.join(STATIC_DIR, "index.html"))
             return
         if route == "/api/health":
-            self._send_json(HTTPStatus.OK, health_payload(self.llm))
+            self._send_json(HTTPStatus.OK, health_payload(self.llm, getattr(self.server, "stt", None)))
             return
         if route == "/favicon.ico":
             self._send(HTTPStatus.NO_CONTENT, b"", "image/x-icon")
@@ -170,6 +221,9 @@ class ChatHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         route = self.path.split("?", 1)[0]
+        if route == "/api/transcribe":
+            self._handle_transcribe()
+            return
         if route != "/api/chat":
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             return
@@ -188,10 +242,30 @@ class ChatHandler(BaseHTTPRequestHandler):
         status, payload = chat_response(self.llm, self.rfile.read(length))
         self._send_json(status, payload)
 
+    def _handle_transcribe(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "empty_audio", "message": "I did not hear anything."})
+            return
+        stt = getattr(self.server, "stt", None)
+        if stt is not None and length > stt.max_bytes:
+            self._send_json(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                {"error": "audio_too_large", "message": TRANSCRIBE_TOO_BIG, "max_bytes": stt.max_bytes},
+            )
+            return
+        raw = self.rfile.read(length)
+        status, payload = transcribe_response(stt, raw, self.headers.get("Content-Type", "audio/webm"))
+        self._send_json(status, payload)
 
-def create_server(host: str = "127.0.0.1", port: int = 8000, llm=None):
+
+def create_server(host: str = "127.0.0.1", port: int = 8000, llm=None, stt=None):
     """Build (but do not start) the HTTP server. Used by run.py and the tests."""
     server = ThreadingHTTPServer((host, port), ChatHandler)
     server.daemon_threads = True
     server.llm = llm or build_llm()
+    server.stt = stt if stt is not None else build_stt()
     return server
