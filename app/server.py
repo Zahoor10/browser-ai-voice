@@ -7,6 +7,10 @@ Routes
     GET  /static/*    -> css / js
     GET  /api/health  -> {"status", "provider", "model"}
     POST /api/chat    -> {"message", "history"} => {"reply", "provider", "latency_ms"}
+
+The validation and reply helpers at the top are shared with the Vercel
+functions in ``app/vercel.py``, so the deployed app and a local
+``python run.py`` answer through exactly the same code.
 """
 
 from __future__ import annotations
@@ -30,8 +34,60 @@ mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 
 
+# --------------------------------------------------------------------------
+# Shared request handling (local server and Vercel functions)
+# --------------------------------------------------------------------------
+def health_payload(llm) -> dict:
+    return {"status": "ok", "provider": llm.name, "model": getattr(llm, "model", "")}
+
+
+def clean_history(history) -> list:
+    """Keep only well-formed user/assistant turns, trimmed and capped."""
+    if not isinstance(history, list):
+        return []
+    return [
+        {"role": turn["role"], "content": str(turn.get("content", ""))[:MAX_MESSAGE_CHARS]}
+        for turn in history[-MAX_HISTORY_TURNS:]
+        if isinstance(turn, dict) and turn.get("role") in ("user", "assistant")
+    ]
+
+
+def reply_payload(llm, message: str, history=None) -> dict:
+    """Ask the provider for a reply, falling back to the offline brain."""
+    started = time.time()
+    provider = llm.name
+    turns = clean_history(history)
+    try:
+        reply = llm.reply(message, turns)
+    except LLMError as exc:
+        print("[warn] provider failed, using offline brain: %s" % exc, flush=True)
+        reply = MockLLM().reply(message, turns)
+        provider = "mock (fallback)"
+    return {"reply": reply, "provider": provider, "latency_ms": int((time.time() - started) * 1000)}
+
+
+def chat_response(llm, raw: bytes):
+    """Validate a raw POST /api/chat body and answer it. Returns (status, payload)."""
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"}
+    if not isinstance(payload, dict):
+        return HTTPStatus.BAD_REQUEST, {"error": "expected a JSON object"}
+
+    message = payload.get("message")
+    if not isinstance(message, str) or not message.strip():
+        return HTTPStatus.BAD_REQUEST, {"error": "'message' must be a non-empty string"}
+    message = message.strip()[:MAX_MESSAGE_CHARS]
+
+    return HTTPStatus.OK, reply_payload(llm, message, payload.get("history") or [])
+
+
+# --------------------------------------------------------------------------
+# Local server
+# --------------------------------------------------------------------------
 class ChatHandler(BaseHTTPRequestHandler):
-    server_version = "VoiceAgentChatBox/1.0"
+    server_version = "BrowserAIVoice/1.1"
     protocol_version = "HTTP/1.1"
 
     # -- helpers ---------------------------------------------------------
@@ -72,10 +128,7 @@ class ChatHandler(BaseHTTPRequestHandler):
             self._send_file(os.path.join(STATIC_DIR, "index.html"))
             return
         if route == "/api/health":
-            self._send_json(
-                HTTPStatus.OK,
-                {"status": "ok", "provider": self.llm.name, "model": getattr(self.llm, "model", "")},
-            )
+            self._send_json(HTTPStatus.OK, health_payload(self.llm))
             return
         if route == "/favicon.ico":
             self._send(HTTPStatus.NO_CONTENT, b"", "image/x-icon")
@@ -108,43 +161,8 @@ class ChatHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "body too large"})
             return
 
-        try:
-            payload = json.loads(self.rfile.read(length).decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
-            return
-        if not isinstance(payload, dict):
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "expected a JSON object"})
-            return
-
-        message = payload.get("message")
-        if not isinstance(message, str) or not message.strip():
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "'message' must be a non-empty string"})
-            return
-        message = message.strip()[:MAX_MESSAGE_CHARS]
-
-        history = payload.get("history") or []
-        if not isinstance(history, list):
-            history = []
-        clean_history = [
-            {"role": turn["role"], "content": str(turn.get("content", ""))[:MAX_MESSAGE_CHARS]}
-            for turn in history[-MAX_HISTORY_TURNS:]
-            if isinstance(turn, dict) and turn.get("role") in ("user", "assistant")
-        ]
-
-        started = time.time()
-        provider = self.llm.name
-        try:
-            reply = self.llm.reply(message, clean_history)
-        except LLMError as exc:
-            print("[warn] provider failed, using offline brain: %s" % exc)
-            reply = MockLLM().reply(message, clean_history)
-            provider = "mock (fallback)"
-
-        self._send_json(
-            HTTPStatus.OK,
-            {"reply": reply, "provider": provider, "latency_ms": int((time.time() - started) * 1000)},
-        )
+        status, payload = chat_response(self.llm, self.rfile.read(length))
+        self._send_json(status, payload)
 
 
 def create_server(host: str = "127.0.0.1", port: int = 8000, llm=None):
