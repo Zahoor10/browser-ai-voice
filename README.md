@@ -6,7 +6,7 @@ A small voice assistant you can talk to in the browser. You speak, it understand
 
 Built as a portfolio project: **speech in -> Python API -> language model -> speech out**, with a chat UI that looks and behaves like a real product.
 
-No API key, no paid service and no third-party Python package is needed to run it. It works offline out of the box.
+The backend is Python's standard library only: no framework, no third-party package, nothing to install. Point it at a model (Gemini, Groq or a local Ollama) and it answers real questions. With no key at all it still starts and replies from a small built-in rule-based brain, so the demo never crashes.
 
 ---
 
@@ -15,7 +15,7 @@ No API key, no paid service and no third-party Python package is needed to run i
 1. **Speak** (or type) into the chat box.
 2. The browser turns your speech into text with the Web Speech API.
 3. The text goes to a Python HTTP API (`POST /api/chat`) with the last few turns of the conversation for context.
-4. The backend gets a reply from a language model. By default that is a built-in rule-based "offline brain", so the demo always works. Point it at Groq or Ollama and the same code answers with a real LLM.
+4. The backend gets a reply from a language model. Without a key that is a built-in rule-based "offline brain"; point it at Gemini, Groq or Ollama and the same code answers with a real LLM.
 5. The reply appears in the chat and is read out loud by the browser's speech synthesis.
 
 ```
@@ -43,7 +43,7 @@ No API key, no paid service and no third-party Python package is needed to run i
 ## Run it
 
 ```bash
-cd voice-agent-chatbox
+cd browser-ai-voice
 python run.py
 ```
 
@@ -77,9 +77,21 @@ If the microphone is blocked, click the mic icon in Chrome's address bar, choose
 
 ## Connect a real language model (optional)
 
-The default brain is rule based. To get real answers, copy `.env.example` to `.env` and fill in one option. No code changes.
+The default brain is rule based. To get real answers, copy `.env.example` to `.env` and fill in one option. No code changes: the backend speaks the OpenAI `/chat/completions` format, so Gemini, Groq, OpenRouter, Together, LM Studio and Ollama all work - only the three values change.
 
-**Option A - Groq (free tier, very fast, needs internet)**
+**Option A - Google Gemini (free tier, OpenAI-compatible endpoint)**
+
+1. Create a free key at https://aistudio.google.com/apikey
+2. In `.env`:
+
+```env
+VOICE_LLM_PROVIDER=openai_compat
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+LLM_MODEL=gemini-3.5-flash-lite
+LLM_API_KEY=your_key_here
+```
+
+**Option B - Groq (free tier, very fast, needs internet)**
 
 1. Create a free key at https://console.groq.com/keys
 2. In `.env`:
@@ -87,11 +99,13 @@ The default brain is rule based. To get real answers, copy `.env.example` to `.e
 ```env
 VOICE_LLM_PROVIDER=openai_compat
 LLM_BASE_URL=https://api.groq.com/openai/v1
-LLM_MODEL=llama-3.1-8b-instant
+LLM_MODEL=openai/gpt-oss-20b
 LLM_API_KEY=your_key_here
 ```
 
-**Option B - Ollama (free, runs on your own laptop, works offline)**
+> Groq retired `llama-3.1-8b-instant` for free and developer tiers on 16 August 2026. If you copied an older version of this file, use `openai/gpt-oss-20b` instead.
+
+**Option C - Ollama (free, runs on your own laptop, works offline)**
 
 1. Install from https://ollama.com and run `ollama pull llama3.2`
 2. In `.env`:
@@ -105,28 +119,48 @@ LLM_API_KEY=ollama
 
 Restart `python run.py`. The badge in the header shows which brain is active (`offline brain` or the model name). If the provider is unreachable the server falls back to the offline brain instead of crashing, and the reply still comes back.
 
-Because the backend speaks the OpenAI `/chat/completions` format, the same code also works with OpenRouter, Together, LM Studio or any other compatible endpoint - only the three values in `.env` change.
+---
+
+## Deploy it
+
+The repo deploys to Vercel as-is: the static UI is served from `static/`, and `api/chat.py` and `api/health.py` become serverless functions. `app/vercel.py` holds the two handler classes, and they call the same validation and reply helpers as the local server in `app/server.py`, so local and deployed behave the same.
+
+1. Import the repository on Vercel (framework preset: **Other**, no build command).
+2. Add environment variables: `VOICE_LLM_PROVIDER=openai_compat`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`.
+3. Deploy. The app is live at `https://<project>.vercel.app`.
+
+`render.yaml` is also included for Render: a free Python web service that starts `python run.py --host 0.0.0.0 --port $PORT` with a health check on `/api/health`. A Render free instance sleeps after 15 minutes without traffic and takes about a minute to wake.
+
+Never commit `.env` or an API key; both hosts read the key from their own environment variables.
 
 ---
 
 ## Project structure
 
 ```
-voice-agent-chatbox/
-├── run.py                 # entry point: args, .env, start server
+browser-ai-voice/
+├── run.py                 # entry point: args, .env, start the local server
 ├── app/
 │   ├── llm.py             # MockLLM + OpenAI-compatible provider + factory
-│   └── server.py          # stdlib HTTP server, routes, validation
+│   ├── server.py          # stdlib HTTP server, routes, shared request helpers
+│   └── vercel.py          # serverless handler classes for Vercel
+├── api/
+│   ├── chat.py            # POST /api/chat   (Vercel function)
+│   └── health.py          # GET  /api/health (Vercel function)
 ├── static/
 │   ├── index.html         # chat UI
 │   ├── styles.css         # dark theme, mic states, responsive
 │   └── app.js             # speech in, fetch to API, speech out
 ├── tests/
 │   ├── test_llm.py        # provider and factory tests
-│   └── test_server.py     # end-to-end tests against a live server
+│   ├── test_server.py     # end-to-end tests against a live server
+│   └── test_vercel.py     # the serverless handlers, over real HTTP
 ├── docs/
 │   └── screenshot.png
+├── vercel.json
+├── render.yaml
 ├── .env.example
+├── LICENSE
 └── README.md
 ```
 
@@ -145,7 +179,7 @@ voice-agent-chatbox/
 python -m unittest discover -s tests -v
 ```
 
-19 tests: reply generation, provider selection, the HTTP routes, input validation (empty message, bad JSON, oversized body), path-traversal protection and the 404 path. They run against a real server on a random port, so no mocking of the HTTP layer.
+23 tests: reply generation, provider selection, the HTTP routes, the Vercel handlers, input validation (empty message, bad JSON, oversized body), path-traversal protection and the 404 path. They run against real servers on random ports, so no mocking of the HTTP layer.
 
 ---
 
@@ -153,6 +187,7 @@ python -m unittest discover -s tests -v
 
 - **Two speech APIs, one pipeline.** `SpeechRecognition` for speech-to-text and `speechSynthesis` for text-to-speech, both built into the browser. Interim transcripts are shown live while you talk; only the final transcript is sent.
 - **Provider abstraction.** `app/llm.py` defines one interface with two implementations: a deterministic rule-based fallback and an OpenAI-compatible client. `build_llm()` chooses from environment variables, so the app never depends on a paid key to demo.
+- **One request path, two hosts.** The validation, history trimming and fallback logic live in `app/server.py` and are called by both the local server and the Vercel functions, so the deployed app cannot drift from the tested one.
 - **Graceful degradation.** No mic support, blocked permission, no network, provider down, empty model reply - each case has a specific message in the UI and the conversation keeps working by typing.
 - **Zero dependencies on purpose.** The server is `http.server` with a small router; the LLM call is `urllib`. Nothing to install, so it runs on any machine with Python.
 - **Safety and hygiene.** Request bodies capped at 64 KB, messages at 2000 characters, history trimmed to 20 turns, static file paths normalised and checked so `../` cannot escape the `static/` folder, and replies rendered with `textContent` so model output cannot inject HTML.
@@ -170,9 +205,13 @@ python -m unittest discover -s tests -v
 
 | Problem | Fix |
 | --- | --- |
-| "Microphone is blocked" | Allow the microphone for `127.0.0.1` in Chrome's address-bar permissions, then tap the mic again. |
-| Mic button greyed out | You are in Firefox/Safari or on a non-localhost `http://` address. Use Chrome/Edge at `127.0.0.1`, or type. |
+| "Microphone is blocked" | Allow the microphone for the site in Chrome's address-bar permissions, then tap the mic again. |
+| Mic button greyed out | You are in Firefox/Safari or on a plain `http://` address that is not localhost. Use Chrome/Edge at `127.0.0.1` or the deployed `https://` URL, or type instead. |
 | "Chrome's speech recognition needs an internet connection" | Speech recognition is a cloud service in Chrome. Connect, or type instead. |
 | `Address already in use` | Another process holds port 8000: `python run.py --port 8001`. |
-| Header says "offline brain" but I set a key | `.env` is not being read: check the file is next to `run.py`, and that `LLM_BASE_URL` is filled in. |
+| Header says "offline brain" but I set a key | `.env` is not being read: check the file is next to `run.py`, that `LLM_BASE_URL` is filled in, and that the model name exists for that provider. On Vercel, check the environment variables are set for the deployment. |
 | No sound | Unmute the speaker button in the header, and check the system volume. Chrome also needs a user click before it will speak - the first reply comes after your click, so it works. |
+
+---
+
+MIT licensed. See [LICENSE](LICENSE).
