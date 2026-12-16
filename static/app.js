@@ -153,7 +153,7 @@
     fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: message, history: history.slice(-10) })
+      body: JSON.stringify({ message: message, history: history.slice(-6) })
     })
       .then(function (response) {
         if (!response.ok) throw new Error("server returned " + response.status);
@@ -181,6 +181,7 @@
   function label(provider) {
     if (!provider) return "brain: ?";
     if (provider.indexOf("mock") === 0) return "offline brain";
+    if (provider.indexOf("rate_limited") === 0) return "rate limited";
     return provider.replace("openai_compat", "LLM");
   }
 
