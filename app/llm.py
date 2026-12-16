@@ -2,7 +2,8 @@
 
 Two providers, same interface:
 
-* ``MockLLM``          - rule based, no API key, no internet. Always works.
+* ``MockLLM``          - rule based fallback: no API key, no internet. Used
+                         when no provider is configured or the provider fails.
 * ``OpenAICompatLLM``  - any OpenAI-compatible endpoint (Groq, OpenRouter,
                          Together, Ollama, LM Studio) using only stdlib urllib.
 
