@@ -12,6 +12,9 @@ Pick one with environment variables (see README):
     LLM_BASE_URL       = https://api.groq.com/openai/v1
     LLM_MODEL          = openai/gpt-oss-20b
     LLM_API_KEY        = <your key>          # not needed for Ollama
+    LLM_MAX_TOKENS     = 400                 # output cap, reasoning tokens included
+    LLM_TIMEOUT        = 30                  # seconds
+    LLM_REASONING_EFFORT = low               # optional, for reasoning models
 """
 
 from __future__ import annotations
@@ -121,15 +124,27 @@ class OpenAICompatLLM:
 
     name = "openai_compat"
 
-    def __init__(self, base_url: str, model: str, api_key: str = "", timeout: int = 30):
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        api_key: str = "",
+        timeout: int = 30,
+        max_tokens: int = 400,
+        reasoning_effort: str = "",
+    ):
         if not base_url:
             raise LLMError("LLM_BASE_URL is not set")
         self.base_url = base_url.rstrip("/")
         self.model = model or "openai/gpt-oss-20b"
         self.api_key = api_key
         self.timeout = timeout
+        # Reasoning models (gpt-oss, Gemini thinking modes) spend part of this
+        # cap before they emit any text, so it is configurable per provider.
+        self.max_tokens = max_tokens
+        self.reasoning_effort = reasoning_effort
 
-    def reply(self, message: str, history=None) -> str:
+    def build_payload(self, message: str, history=None) -> dict:
         messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         for turn in (history or [])[-8:]:
             role = turn.get("role")
@@ -138,9 +153,18 @@ class OpenAICompatLLM:
                 messages.append({"role": role, "content": content[:2000]})
         messages.append({"role": "user", "content": message})
 
-        payload = json.dumps(
-            {"model": self.model, "messages": messages, "temperature": 0.6, "max_tokens": 220}
-        ).encode("utf-8")
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": 0.6,
+            "max_tokens": self.max_tokens,
+        }
+        if self.reasoning_effort:
+            payload["reasoning_effort"] = self.reasoning_effort
+        return payload
+
+    def reply(self, message: str, history=None) -> str:
+        payload = json.dumps(self.build_payload(message, history)).encode("utf-8")
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
@@ -160,11 +184,18 @@ class OpenAICompatLLM:
             raise LLMError("Provider returned invalid JSON") from exc
 
         try:
-            content = body["choices"][0]["message"]["content"]
+            choice = body["choices"][0]
+            content = choice["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError("Unexpected provider response shape") from exc
+        finish_reason = choice.get("finish_reason")
         content = (content or "").strip()
         if not content:
+            if finish_reason == "length":
+                raise LLMError(
+                    "provider used all %d tokens before answering - raise LLM_MAX_TOKENS"
+                    % self.max_tokens
+                )
             raise LLMError("Provider returned an empty reply")
         return content
 
@@ -172,6 +203,15 @@ class OpenAICompatLLM:
 # --------------------------------------------------------------------------
 # Factory
 # --------------------------------------------------------------------------
+def _int_env(env, key: str, default: int) -> int:
+    """Read a positive integer from the environment, ignoring junk."""
+    try:
+        value = int(str(env.get(key) or "").strip())
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
+
+
 def build_llm(env=None):
     """Return the configured provider. Falls back to MockLLM with a note."""
     env = os.environ if env is None else env
@@ -181,8 +221,18 @@ def build_llm(env=None):
         base_url = (env.get("LLM_BASE_URL") or "").strip()
         model = (env.get("LLM_MODEL") or "").strip()
         api_key = (env.get("LLM_API_KEY") or "").strip()
+        max_tokens = _int_env(env, "LLM_MAX_TOKENS", 400)
+        timeout = _int_env(env, "LLM_TIMEOUT", 30)
+        reasoning_effort = (env.get("LLM_REASONING_EFFORT") or "").strip().lower()
         if base_url:
-            return OpenAICompatLLM(base_url, model, api_key)
+            return OpenAICompatLLM(
+                base_url,
+                model,
+                api_key,
+                timeout=timeout,
+                max_tokens=max_tokens,
+                reasoning_effort=reasoning_effort,
+            )
         print("[warn] VOICE_LLM_PROVIDER=%s but LLM_BASE_URL is empty - using the offline brain." % provider, flush=True)
     return MockLLM()
 
