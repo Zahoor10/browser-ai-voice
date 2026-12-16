@@ -126,7 +126,7 @@ Restart `python run.py`. The badge in the header shows which brain is active (`o
 The repo deploys to Vercel as-is: the static UI is served from `static/`, and `api/chat.py` and `api/health.py` become serverless functions. `app/vercel.py` holds the two handler classes, and they call the same validation and reply helpers as the local server in `app/server.py`, so local and deployed behave the same.
 
 1. Import the repository on Vercel (framework preset: **Other**, no build command).
-2. Add environment variables: `VOICE_LLM_PROVIDER=openai_compat`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`.
+2. Add environment variables: `VOICE_LLM_PROVIDER=openai_compat`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, and optionally `LLM_MAX_TOKENS` and `LLM_REASONING_EFFORT`.
 3. Deploy. The app is live at `https://<project>.vercel.app`.
 
 `render.yaml` is also included for Render: a free Python web service that starts `python run.py --host 0.0.0.0 --port $PORT` with a health check on `/api/health`. A Render free instance sleeps after 15 minutes without traffic and takes about a minute to wake.
@@ -179,14 +179,14 @@ browser-ai-voice/
 python -m unittest discover -s tests -v
 ```
 
-23 tests: reply generation, provider selection, the HTTP routes, the Vercel handlers, input validation (empty message, bad JSON, oversized body), path-traversal protection and the 404 path. They run against real servers on random ports, so no mocking of the HTTP layer.
+27 tests: reply generation, provider selection, the HTTP routes, the Vercel handlers, input validation (empty message, bad JSON, oversized body), path-traversal protection and the 404 path. They run against real servers on random ports, so no mocking of the HTTP layer.
 
 ---
 
 ## How it is built
 
 - **Two speech APIs, one pipeline.** `SpeechRecognition` for speech-to-text and `speechSynthesis` for text-to-speech, both built into the browser. Interim transcripts are shown live while you talk; only the final transcript is sent.
-- **Provider abstraction.** `app/llm.py` defines one interface with two implementations: a deterministic rule-based fallback and an OpenAI-compatible client. `build_llm()` chooses from environment variables, so the app never depends on a paid key to demo.
+- **Provider abstraction.** `app/llm.py` defines one interface with two implementations: a deterministic rule-based fallback and an OpenAI-compatible client. `build_llm()` chooses from environment variables, so the app never depends on a paid key to demo. The output cap, timeout and optional `reasoning_effort` are per-provider settings (`LLM_MAX_TOKENS`, `LLM_TIMEOUT`, `LLM_REASONING_EFFORT`) because reasoning models spend part of the cap before they answer.
 - **One request path, two hosts.** The validation, history trimming and fallback logic live in `app/server.py` and are called by both the local server and the Vercel functions, so the deployed app cannot drift from the tested one.
 - **Graceful degradation.** No mic support, blocked permission, no network, provider down, empty model reply - each case has a specific message in the UI and the conversation keeps working by typing.
 - **Zero dependencies on purpose.** The server is `http.server` with a small router; the LLM call is `urllib`. Nothing to install, so it runs on any machine with Python.
