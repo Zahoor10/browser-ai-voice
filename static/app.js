@@ -1,5 +1,5 @@
 /* Browser AI Voice (front end)
- * Speech in  : Web Speech API (SpeechRecognition)
+ * Speech in  : MediaRecorder -> POST /api/transcribe (Groq Whisper)
  * Brain      : POST /api/chat  -> Python backend
  * Speech out : Web Speech API (speechSynthesis)
  */
@@ -20,8 +20,9 @@
   var busy = false;
   var muted = false;
   var listening = false;
-  var recognition = null;
-  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var recorder = null;         // MediaRecorder for the current clip
+  var chunks = [];             // recorded blobs
+  var limitTimer = null;       // auto-stop for a long recording
 
   /* ---------------- small helpers ---------------- */
   function showBanner(text) {
@@ -185,75 +186,98 @@
     return provider.replace("openai_compat", "LLM");
   }
 
-  /* ---------------- speech in ---------------- */
+  /* ---------------- speech in: record a clip, transcribe it server side ---------------- */
+  var RECORD_LIMIT_MS = 60000;
+
   function setListening(value) {
     listening = value;
     micBtn.setAttribute("aria-pressed", value ? "true" : "false");
-    micBtn.title = value ? "Stop listening" : "Speak (Chrome or Edge)";
+    micBtn.title = value ? "Stop recording" : "Speak (records a short clip)";
+  }
+
+  function pickMimeType() {
+    var candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
+    if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return "";
+    for (var i = 0; i < candidates.length; i++) {
+      if (MediaRecorder.isTypeSupported(candidates[i])) return candidates[i];
+    }
+    return "";
   }
 
   function startListening() {
-    if (!Recognition || busy) return;
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
-    hideBanner();
-
-    recognition = recognition || new Recognition();
-    recognition.lang = (navigator.language || "en-IN").indexOf("en") === 0 ? navigator.language : "en-IN";
-    recognition.interimResults = true;
-    recognition.continuous = false;
-    recognition.maxAlternatives = 1;
-
-    var finalText = "";
-
-    recognition.onstart = function () {
-      setListening(true);
-      input.placeholder = "Listening... speak now";
-    };
-
-    recognition.onresult = function (event) {
-      var interim = "";
-      for (var i = event.resultIndex; i < event.results.length; i++) {
-        var chunk = event.results[i][0].transcript;
-        if (event.results[i].isFinal) finalText += chunk;
-        else interim += chunk;
-      }
-      input.value = (finalText + interim).trim();
-      if (finalText) input.value = finalText.trim();
-    };
-
-    recognition.onerror = function (event) {
-      setListening(false);
-      input.placeholder = "Type a message, or tap the mic";
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        showBanner("Microphone is blocked. Click the mic/lock icon in the address bar, allow the microphone, then try again.");
-      } else if (event.error === "no-speech") {
-        showBanner("I did not hear anything. Tap the mic and try again.");
-      } else if (event.error === "network") {
-        showBanner("Chrome's speech recognition needs an internet connection. Check your network, or type instead.");
-      } else if (event.error !== "aborted") {
-        showBanner("Speech recognition stopped: " + event.error + ". You can type instead.");
-      }
-    };
-
-    recognition.onend = function () {
-      setListening(false);
-      input.placeholder = "Type a message, or tap the mic";
-      var text = input.value.trim();
-      if (text) send(text);
-    };
-
-    try {
-      recognition.start();
-    } catch (error) {
-      setListening(false);
-      showBanner("Could not start the microphone: " + error.message);
+    if (busy) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      showBanner("This browser cannot record audio. Type your question below instead.");
+      return;
     }
+    hideBanner();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      chunks = [];
+      var mime = pickMimeType();
+      recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      recorder.ondataavailable = function (event) {
+        if (event.data && event.data.size) chunks.push(event.data);
+      };
+      recorder.onstop = function () {
+        stream.getTracks().forEach(function (track) { track.stop(); });
+        uploadClip();
+      };
+      recorder.start();
+      setListening(true);
+      input.placeholder = "Listening... tap the mic again to stop";
+      limitTimer = window.setTimeout(stopListening, RECORD_LIMIT_MS);
+    }).catch(function (error) {
+      setListening(false);
+      showBanner("Microphone is blocked or unavailable (" + error.name + "). Type your question instead.");
+    });
   }
 
   function stopListening() {
-    if (recognition && listening) {
-      try { recognition.stop(); } catch (error) { /* already stopped */ }
+    if (limitTimer) { window.clearTimeout(limitTimer); limitTimer = null; }
+    if (recorder && recorder.state === "recording") {
+      try { recorder.stop(); } catch (error) { /* already stopped */ }
     }
+    setListening(false);
+    input.placeholder = "Type a message, or tap the mic";
+  }
+
+  function uploadClip() {
+    var blob = new Blob(chunks, { type: (recorder && recorder.mimeType) || "audio/webm" });
+    chunks = [];
+    if (!blob.size) {
+      showBanner("I did not hear anything. Tap the mic and try again, or type instead.");
+      return;
+    }
+    setBusy(true);
+    showBanner("Transcribing your question...");
+    fetch("/api/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": blob.type || "audio/webm" },
+      body: blob
+    })
+      .then(function (response) {
+        return response.json().then(function (data) {
+          if (!response.ok) {
+            throw new Error(data.message || data.error || ("server returned " + response.status));
+          }
+          return data;
+        });
+      })
+      .then(function (data) {
+        setBusy(false);
+        if (!data.text) {
+          showBanner(data.message || "I could not make out words in that. Try again, or type instead.");
+          return;
+        }
+        hideBanner();
+        send(data.text);
+      })
+      .catch(function (error) {
+        setBusy(false);
+        showBanner("Transcription failed: " + error.message + ". You can type instead.");
+      });
   }
 
   /* ---------------- wiring ---------------- */
@@ -283,13 +307,13 @@
     });
   });
 
-  if (!Recognition) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
     micBtn.disabled = true;
-    micBtn.title = "Speech recognition needs Chrome or Edge - type instead";
-    showBanner("This browser cannot do speech recognition. Open the page in Chrome or Edge to talk, or just type below.");
-  } else if (!window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
+    micBtn.title = "This browser cannot record audio - type instead";
+    showBanner("This browser cannot record audio. Type your question below and it works the same way.");
+  } else if (!window.isSecureContext) {
     micBtn.disabled = true;
-    showBanner("The microphone needs https:// or localhost. Open http://127.0.0.1:8000 instead.");
+    showBanner("The microphone needs https:// or localhost. Type your question instead.");
   }
 
   fetch("/api/health")
