@@ -1,3 +1,3 @@
-# Nova has no third-party dependencies on purpose: the server is Python's
-# standard library, the UI is plain HTML/CSS/JS, and the LLM call uses urllib.
-# This file exists so hosts that expect a requirements file have one.
+# Browser AI Voice has no third-party dependencies on purpose: the server is
+# Python's standard library, the UI is plain HTML/CSS/JS, and the LLM call uses
+# urllib. This file exists so hosts that expect a requirements file have one.
