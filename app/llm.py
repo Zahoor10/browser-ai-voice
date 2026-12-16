@@ -37,6 +37,10 @@ class LLMError(RuntimeError):
     """Raised when a remote provider fails."""
 
 
+class LLMRateLimited(LLMError):
+    """Raised when the provider answers 429: busy, not broken."""
+
+
 # --------------------------------------------------------------------------
 # Rule based fallback
 # --------------------------------------------------------------------------
@@ -177,6 +181,8 @@ class OpenAICompatLLM:
                 body = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:300]
+            if exc.code == 429:
+                raise LLMRateLimited("HTTP 429 from provider: %s" % detail) from exc
             raise LLMError("HTTP %s from provider: %s" % (exc.code, detail)) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise LLMError("Could not reach the model endpoint: %s" % exc) from exc
