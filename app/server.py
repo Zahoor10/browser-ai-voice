@@ -22,13 +22,13 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .llm import LLMError, MockLLM, build_llm
+from .llm import LLMError, LLMRateLimited, MockLLM, build_llm
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 MAX_BODY_BYTES = 64 * 1024
 MAX_MESSAGE_CHARS = 2000
-MAX_HISTORY_TURNS = 20
+MAX_HISTORY_TURNS = 6
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
@@ -52,13 +52,37 @@ def clean_history(history) -> list:
     ]
 
 
+RATE_LIMIT_REPLY = (
+    "The model is rate limited right now, so I cannot answer this second. "
+    "Try again in a minute."
+)
+RATE_LIMIT_RETRY_SECONDS = 1.5
+
+
 def reply_payload(llm, message: str, history=None) -> dict:
-    """Ask the provider for a reply, falling back to the offline brain."""
+    """Ask the provider for a reply.
+
+    A busy provider is retried once and then reported as busy, because a visitor
+    should never be told the model is unavailable when it is only throttled.
+    Only a genuine provider failure falls back to the offline brain.
+    """
     started = time.time()
     provider = llm.name
     turns = clean_history(history)
     try:
-        reply = llm.reply(message, turns)
+        try:
+            reply = llm.reply(message, turns)
+        except LLMRateLimited:
+            time.sleep(RATE_LIMIT_RETRY_SECONDS)
+            reply = llm.reply(message, turns)
+    except LLMRateLimited as exc:
+        print("[warn] provider rate limited: %s" % exc, flush=True)
+        return {
+            "reply": RATE_LIMIT_REPLY,
+            "provider": "rate_limited",
+            "latency_ms": int((time.time() - started) * 1000),
+            "error": "rate_limited",
+        }
     except LLMError as exc:
         print("[warn] provider failed, using offline brain: %s" % exc, flush=True)
         reply = MockLLM().reply(message, turns)
