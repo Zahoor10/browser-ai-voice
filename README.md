@@ -8,7 +8,11 @@ Built as a portfolio project: **speech in -> Python API -> language model -> spe
 
 **Live demo: https://browser-ai-voice.vercel.app/** - type a question, or tap the mic in Chrome or Edge.
 
-The backend is Python's standard library only: no framework, no third-party package, nothing to install. Point it at a model (Gemini, Groq or a local Ollama) and it answers real questions. With no key at all it still starts and replies from a small built-in rule-based brain, so the demo never crashes.
+It runs on a Groq API key: the microphone is transcribed by Groq Whisper (`whisper-large-v3-turbo`), the answer comes from `openai/gpt-oss-120b` through one OpenAI-compatible client, and the browser speaks the reply. Set the key and it answers real questions.
+
+With no key, or when the provider fails, it degrades to a small built-in rule-based brain: the page still loads, the chat still replies, and the badge says `offline brain` rather than pretending. That fallback is deliberate - a visitor never hits a dead end, and a broken key never looks like a broken project.
+
+The backend is Python's standard library only: no framework, no third-party package, nothing to install.
 
 ---
 
@@ -17,7 +21,7 @@ The backend is Python's standard library only: no framework, no third-party pack
 1. **Speak** (or type) into the chat box.
 2. The browser records a short clip with `MediaRecorder` and posts it to `POST /api/transcribe`, which transcribes it with Groq Whisper (`whisper-large-v3-turbo`). Typing skips this step and goes straight to the same endpoint as before.
 3. The text goes to a Python HTTP API (`POST /api/chat`) with the last few turns of the conversation for context.
-4. The backend gets a reply from a language model. Without a key that is a built-in rule-based "offline brain"; point it at Gemini, Groq or Ollama and the same code answers with a real LLM.
+4. The backend gets a reply from `openai/gpt-oss-120b` on Groq (or any OpenAI-compatible endpoint). With no key configured it replies from the built-in rule-based brain instead, and the header says so.
 5. The reply appears in the chat and is read out loud by the browser's speech synthesis.
 
 ```
@@ -77,9 +81,9 @@ If the microphone is blocked, click the mic icon in Chrome's address bar, choose
 
 ---
 
-## Connect a real language model (optional)
+## Configure the model (needed for real answers)
 
-The default brain is rule based. To get real answers, copy `.env.example` to `.env` and fill in one option. No code changes: the backend speaks the OpenAI `/chat/completions` format, so Gemini, Groq, OpenRouter, Together, LM Studio and Ollama all work - only the three values change.
+Out of the box the app answers from the rule-based brain only, because a real model needs a key. To get real answers, copy `.env.example` to `.env` and fill in one option - the deployed demo uses Groq with `openai/gpt-oss-120b`. No code changes: the backend speaks the OpenAI `/chat/completions` format, so Groq, Gemini, OpenRouter, Together, LM Studio and Ollama all work, and only the values change.
 
 **Option A - Google Gemini (free tier, OpenAI-compatible endpoint)**
 
@@ -121,16 +125,14 @@ LLM_API_KEY=ollama
 
 Restart `python run.py`. The badge in the header shows which brain is active (`offline brain` or the model name). If the provider is unreachable the server falls back to the offline brain instead of crashing, and the reply still comes back.
 
-**Speech to text (the mic).** The recording goes to Groq Whisper, so the mic path needs a Groq key: `LLM_API_KEY` is reused, or set `STT_API_KEY` if the transcription key is different. `STT_MODEL` picks the Whisper size (default `whisper-large-v3-turbo`) and `STT_MAX_BYTES` caps the upload (default 8 MB). With no key the mic reports that transcription is not configured, and typing still works.
-
 ---
 
 ## Deploy it
 
-The repo deploys to Vercel as-is: the static UI is served from `static/`, and `api/chat.py`, `api/transcribe.py` and `api/health.py` become serverless functions. `app/vercel.py` holds the three handler classes, and they call the same validation and reply helpers as the local server in `app/server.py`, so local and deployed behave the same.
+The repo deploys to Vercel as-is: the static UI is served from `static/`, and `api/chat.py` and `api/health.py` become serverless functions. `app/vercel.py` holds the two handler classes, and they call the same validation and reply helpers as the local server in `app/server.py`, so local and deployed behave the same.
 
 1. Import the repository on Vercel (framework preset: **Other**, no build command).
-2. Add environment variables: `VOICE_LLM_PROVIDER=openai_compat`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, and optionally `LLM_MAX_TOKENS` and `LLM_REASONING_EFFORT`. Speech to text reuses `LLM_API_KEY` unless you set `STT_API_KEY`, and `STT_MODEL` picks the Whisper size.
+2. Add environment variables: `VOICE_LLM_PROVIDER=openai_compat`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, and optionally `LLM_MAX_TOKENS` and `LLM_REASONING_EFFORT`.
 3. Deploy. The app is live at `https://<project>.vercel.app`.
 
 `render.yaml` is also included for Render: a free Python web service that starts `python run.py --host 0.0.0.0 --port $PORT` with a health check on `/api/health`. A Render free instance sleeps after 15 minutes without traffic and takes about a minute to wake.
@@ -139,7 +141,7 @@ Never commit `.env` or an API key; both hosts read the key from their own enviro
 
 ---
 
-## Layout
+## Project structure
 
 ```
 browser-ai-voice/
@@ -163,9 +165,7 @@ browser-ai-voice/
 │   ├── test_stt.py        # transcription client, endpoint and caps
 │   └── test_vercel.py     # the serverless handlers, over real HTTP
 ├── docs/
-│   ├── screenshot.png     # the conversation shown above
-│   └── screenshot-empty.png  # the empty state and the suggestion chips
-├── og-image.jpg           # social preview, 1200x630
+│   └── screenshot.png
 ├── vercel.json
 ├── render.yaml
 ├── .env.example
@@ -196,17 +196,17 @@ python -m unittest discover -s tests -v
 ## How it is built
 
 - **Recorded audio, transcribed server side.** The mic records with `MediaRecorder` and posts the clip to the API, which forwards it to Groq Whisper as a hand-built multipart request. `speechSynthesis` still speaks the answer back in the browser. The typed path stays first-class, because it always works.
-- **Provider abstraction.** `app/llm.py` defines one interface with two implementations: a deterministic rule-based fallback and an OpenAI-compatible client. `build_llm()` chooses from environment variables, so the app never depends on a paid key to demo. The output cap, timeout and optional `reasoning_effort` are per-provider settings (`LLM_MAX_TOKENS`, `LLM_TIMEOUT`, `LLM_REASONING_EFFORT`) because reasoning models spend part of the cap before they answer.
+- **Provider abstraction.** `app/llm.py` defines one interface with two implementations: a deterministic rule-based fallback and an OpenAI-compatible client. `build_llm()` chooses from environment variables, so a missing or failing key degrades to the rule-based brain instead of an error. The output cap, timeout and optional `reasoning_effort` are per-provider settings (`LLM_MAX_TOKENS`, `LLM_TIMEOUT`, `LLM_REASONING_EFFORT`) because reasoning models spend part of the cap before they answer.
 - **One request path, two hosts.** The validation, history trimming and fallback logic live in `app/server.py` and are called by both the local server and the Vercel functions, so the deployed app cannot drift from the tested one.
 - **Graceful degradation.** No mic support, blocked permission, no network, provider down, empty model reply - each case has a specific message in the UI and the conversation keeps working by typing.
 - **Zero dependencies on purpose.** The server is `http.server` with a small router; the LLM call is `urllib`. Nothing to install, so it runs on any machine with Python.
-- **Safety and hygiene.** Request bodies capped at 64 KB, messages at 2000 characters, history trimmed to 6 turns, static file paths normalised and checked so `../` cannot escape the `static/` folder, and replies rendered with `textContent` so model output cannot inject HTML.
+- **Safety and hygiene.** Request bodies capped at 64 KB, messages at 2000 characters, history trimmed to 20 turns, static file paths normalised and checked so `../` cannot escape the `static/` folder, and replies rendered with `textContent` so model output cannot inject HTML.
 
 ### Things to try next
 
 - Stream the reply token by token instead of waiting for the full answer.
 - Add a wake word with continuous recognition.
-- Swap the browser's speech synthesis for a server-side voice (Piper), so the reply sounds the same in every browser.
+- Swap browser speech-to-text for Whisper and text-to-speech for Piper to work in any browser.
 - Store conversations in SQLite and add a sidebar of past chats.
 
 ---
