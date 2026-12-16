@@ -200,7 +200,7 @@ python -m unittest discover -s tests -v
 - **One request path, two hosts.** The validation, history trimming and fallback logic live in `app/server.py` and are called by both the local server and the Vercel functions, so the deployed app cannot drift from the tested one.
 - **Graceful degradation.** No mic support, blocked permission, no network, provider down, empty model reply - each case has a specific message in the UI and the conversation keeps working by typing.
 - **Zero dependencies on purpose.** The server is `http.server` with a small router; the LLM call is `urllib`. Nothing to install, so it runs on any machine with Python.
-- **Safety and hygiene.** Request bodies capped at 64 KB, messages at 2000 characters, history trimmed to 20 turns, static file paths normalised and checked so `../` cannot escape the `static/` folder, and replies rendered with `textContent` so model output cannot inject HTML.
+- **Safety and hygiene.** Request bodies capped at 64 KB, messages at 2000 characters, history trimmed to 6 turns, static file paths normalised and checked so `../` cannot escape the `static/` folder, and replies rendered with `textContent` so model output cannot inject HTML.
 
 ### Things to try next
 
