@@ -2,7 +2,7 @@
 
 A small voice assistant you can talk to in the browser. You speak, it understands, it answers out loud.
 
-![Browser AI Voice](docs/screenshot.png)
+![Browser AI Voice answering a question, with the model badge in the header](og-image.jpg)
 
 Built as a portfolio project: **speech in -> Python API -> language model -> speech out**, with a chat UI that looks and behaves like a real product.
 
@@ -164,8 +164,7 @@ browser-ai-voice/
 │   ├── test_server.py     # end-to-end tests against a live server
 │   ├── test_stt.py        # transcription client, endpoint and caps
 │   └── test_vercel.py     # the serverless handlers, over real HTTP
-├── docs/
-│   └── screenshot.png
+├── og-image.jpg           # social card and README screenshot
 ├── vercel.json
 ├── render.yaml
 ├── .env.example
