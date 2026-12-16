@@ -13,10 +13,12 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
 
 from .llm import build_llm
-from .server import MAX_BODY_BYTES, chat_response, health_payload
+from .server import MAX_BODY_BYTES, chat_response, health_payload, transcribe_response
+from .stt import build_stt
 
 # Built once per cold start, not once per request.
 LLM = build_llm()
+STT = build_stt()
 
 
 class _BaseHandler(BaseHTTPRequestHandler):
@@ -44,7 +46,7 @@ class HealthHandler(_BaseHandler):
     """GET /api/health"""
 
     def do_GET(self):  # noqa: N802
-        self._send_json(HTTPStatus.OK, health_payload(LLM))
+        self._send_json(HTTPStatus.OK, health_payload(LLM, STT))
 
 
 class ChatHandler(_BaseHandler):
@@ -59,4 +61,30 @@ class ChatHandler(_BaseHandler):
             self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "body too large"})
             return
         status, payload = chat_response(LLM, self.rfile.read(length))
+        self._send_json(status, payload)
+
+
+class TranscribeHandler(_BaseHandler):
+    """POST /api/transcribe - a recorded clip in, a transcript out."""
+
+    def do_POST(self):  # noqa: N802
+        length = self._body_length()
+        if length <= 0:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "empty_audio", "message": "I did not hear anything. Tap the mic and try again."},
+            )
+            return
+        if STT is not None and length > STT.max_bytes:
+            self._send_json(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                {
+                    "error": "audio_too_large",
+                    "message": "That recording is too long to send. Keep it under about a minute, "
+                               "or type your question instead.",
+                    "max_bytes": STT.max_bytes,
+                },
+            )
+            return
+        status, payload = transcribe_response(STT, self.rfile.read(length), self.headers.get("Content-Type", "audio/webm"))
         self._send_json(status, payload)
